@@ -35,14 +35,16 @@ Plug in the phone. On first run the script turns on Android's resizable-window
 setting and installs the app, then the desktop opens full screen. Unplug and
 plug back in: it reconnects by itself.
 
-### What you get (v0.2)
+### What you get (v0.3, "dusk glass")
 
-- Glass taskbar that stays on top of every window: Apps button, pinned apps,
-  running apps with indicator dots, Wi-Fi and volume panels, battery, clock
-- Start menu with search, staggered icon animation and quick toggles
+- Floating glass taskbar above every window: Apps button, pinned and open apps
+  (a bar under the app you're using, a dot under the others), clock
+- **Phone island**: your phone's name, battery ring and notification count.
+  Click it for Wi-Fi, Bluetooth, volume and your phone's notifications
+- Start menu with search, a pinned row, all apps and quick toggles
 - Apps open as laptop-sized windows that zoom out of the icon you clicked
-- Hover, press and pop-in animations everywhere; wallpapers crossfade
-- Right-click menus in the same glass style
+- Right-click menus with the app's name, and the screen dims behind open panels
+- Manrope type throughout (SIL Open Font License, see `app/src/main/assets/fonts/OFL.txt`)
 
 | Key / action | What it does |
 | --- | --- |

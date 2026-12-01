@@ -25,7 +25,7 @@ import time
 PACKAGE = "com.ajmalhussain.deskmode"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_SCRCPY = (3, 1)
-APP_VERSION = 2   # versionCode of the phone app this script expects; older installs are upgraded
+APP_VERSION = 3   # versionCode of the phone app this script expects; older installs are upgraded
 APK_URL = "https://github.com/hussainkmajmal786-sketch/DeskMode/releases/latest/download/DeskMode.apk"
 
 # Developer settings that unlock desktop-style windows on stock Android.
@@ -162,6 +162,8 @@ def ensure_app(adb, apk_path, force):
 def grant_permissions(adb):
     """Let the taskbar float above app windows (the 'display over other apps' permission)."""
     adb.shell("appops", "set", PACKAGE, "SYSTEM_ALERT_WINDOW", "allow")
+    # phone island shows the phone's notifications
+    adb.shell("cmd", "notification", "allow_listener", f"{PACKAGE}/{PACKAGE}.NotifListener")
 
 
 def download_apk():

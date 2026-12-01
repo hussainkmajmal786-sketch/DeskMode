@@ -16,14 +16,13 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import com.ajmalhussain.deskmode.Ui.dp
 
 /**
- * Keeps the taskbar and start menu on top of every app window on the laptop display.
- * They are overlay windows, so they stay visible while apps are open, like DeX.
+ * Floating taskbar, start menu and phone island on the laptop display.
+ * They are overlay windows, so they stay above every app window.
  */
 class DeskService : Service() {
 
@@ -31,9 +30,10 @@ class DeskService : Service() {
     private var winCtx: Context? = null
     private var wm: WindowManager? = null
     private var taskbar: TaskbarView? = null
+    private var scrim: View? = null
     private var menu: StartMenuView? = null
-    private var menuClosedAt = 0L
-    private var blurred = false
+    private var islandPanel: IslandPanelView? = null
+    private var closedAt = 0L
     private val dm by lazy { getSystemService(DisplayManager::class.java)!! }
 
     override fun onBind(intent: Intent?) = null
@@ -58,7 +58,9 @@ class DeskService : Service() {
         super.onDestroy()
     }
 
-    // ------------------------------------------------------------------ windows
+    private fun screen(): Point = Point(1920, 1080).also { @Suppress("DEPRECATION") dm.getDisplay(displayId)?.getRealSize(it) }
+
+    // ------------------------------------------------------------------ taskbar
 
     private fun attach(id: Int) {
         detach()
@@ -68,18 +70,17 @@ class DeskService : Service() {
             createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         else createDisplayContext(display)
         val w = ctx.getSystemService(WindowManager::class.java)!!
-        displayId = id
-        winCtx = ctx
-        wm = w
-        blurred = Build.VERSION.SDK_INT >= 31 && w.isCrossWindowBlurEnabled
+        displayId = id; winCtx = ctx; wm = w
 
-        val bar = TaskbarView(ctx, id, blurred, onStart = { toggleStart() }, onAppMenu = { app, v -> appMenu(app, v) })
-        w.addView(bar, overlayParams(WindowManager.LayoutParams.MATCH_PARENT, ctx.dp(WindowLauncher.TASKBAR_DP), focusable = false).apply {
-            gravity = Gravity.BOTTOM
-            if (blurred && Build.VERSION.SDK_INT >= 31) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                blurBehindRadius = ctx.dp(36)
-            }
+        val bar = TaskbarView(ctx, id,
+            onStart = { toggleStart() },
+            onIsland = { toggleIsland() },
+            onAppMenu = { app, v -> appMenu(app, v) })
+        // the bar floats 12dp above the bottom edge and 12dp from the sides
+        w.addView(bar, overlay(screen().x - ctx.dp(24), ctx.dp(BAR_DP), focusable = false).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = ctx.dp(12)
+            y = ctx.dp(12)
         })
         taskbar = bar
         Desk.toggleStart = { toggleStart() }
@@ -87,13 +88,13 @@ class DeskService : Service() {
 
     private fun detach() {
         val w = wm ?: return
-        menu?.let { runCatching { w.removeView(it) } }
-        taskbar?.let { runCatching { w.removeView(it) } }
-        menu = null; taskbar = null; wm = null; winCtx = null; displayId = -1
+        listOf(menu, islandPanel, scrim, taskbar).forEach { v -> v?.let { runCatching { w.removeView(it) } } }
+        menu = null; islandPanel = null; scrim = null; taskbar = null
+        wm = null; winCtx = null; displayId = -1
         Desk.toggleStart = null
     }
 
-    private fun overlayParams(width: Int, height: Int, focusable: Boolean) = WindowManager.LayoutParams(
+    private fun overlay(width: Int, height: Int, focusable: Boolean) = WindowManager.LayoutParams(
         width, height,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         (if (focusable) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) or
@@ -102,29 +103,56 @@ class DeskService : Service() {
         PixelFormat.TRANSLUCENT,
     )
 
+    // ------------------------------------------------------------------ scrim: dims everything above the taskbar while a panel is open
+
+    private fun showScrim() {
+        val ctx = winCtx ?: return
+        val w = wm ?: return
+        if (scrim != null) return
+        val s = View(ctx).apply {
+            setBackgroundColor(0x47060912)
+            alpha = 0f
+            setOnClickListener { closePanels() }
+        }
+        val size = screen()
+        w.addView(s, overlay(size.x, size.y - ctx.dp(BAR_DP + 12), focusable = false).apply { gravity = Gravity.TOP or Gravity.START })
+        s.animate().alpha(1f).setDuration(Ui.MEDIUM).start()
+        scrim = s
+    }
+
+    private fun hideScrim() {
+        val s = scrim ?: return
+        val w = wm ?: return
+        scrim = null
+        s.animate().alpha(0f).setDuration(Ui.FAST).withEndAction { runCatching { w.removeView(s) } }.start()
+    }
+
+    private fun closePanels() { closeStart(); closeIsland() }
+
     // ------------------------------------------------------------------ start menu
 
     fun toggleStart() {
         if (menu != null) closeStart()
-        else if (SystemClock.uptimeMillis() - menuClosedAt > 250) openStart()   // click on Apps while open = close
+        else if (SystemClock.uptimeMillis() - closedAt > 200) openStart()
     }
 
     private fun openStart() {
         val ctx = winCtx ?: return
         val w = wm ?: return
-        val size = Point().also { @Suppress("DEPRECATION") dm.getDisplay(displayId)?.getRealSize(it) }
-        val width = minOf(ctx.dp(660), size.x - ctx.dp(20))
-        val height = minOf(ctx.dp(600), size.y - ctx.dp(WindowLauncher.TASKBAR_DP + 20))
-        val m = StartMenuView(ctx, displayId, blurred, onClose = { closeStart() }, onAppMenu = { app, v -> appMenu(app, v) })
-        m.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_OUTSIDE) closeStart(); false }
-        w.addView(m, overlayParams(width, height, focusable = true).apply {
+        closeIsland()
+        showScrim()
+        val size = screen()
+        val width = minOf(ctx.dp(660), size.x - ctx.dp(24))
+        val height = minOf(ctx.dp(640), size.y - ctx.dp(BAR_DP + 36))
+        val m = StartMenuView(ctx, displayId, onClose = { closeStart() }, onAppMenu = { app, v -> appMenu(app, v) })
+        w.addView(m, overlay(width, height, focusable = true).apply {
             gravity = Gravity.BOTTOM or Gravity.START
-            x = ctx.dp(10)
-            y = ctx.dp(WindowLauncher.TASKBAR_DP + 10)
-            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            x = ctx.dp(12)
+            y = ctx.dp(BAR_DP + 24)
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         })
         menu = m
+        taskbar?.setStartOpen(true)
         m.animateIn()
     }
 
@@ -132,18 +160,55 @@ class DeskService : Service() {
         val m = menu ?: return
         val w = wm ?: return
         menu = null
-        menuClosedAt = SystemClock.uptimeMillis()
+        closedAt = SystemClock.uptimeMillis()
+        taskbar?.setStartOpen(false)
+        if (islandPanel == null) hideScrim()
         m.animateOut { runCatching { w.removeView(m) } }
     }
 
-    private fun appMenu(app: AppEntry, anchor: View) {
-        val w = wm ?: return
-        GlassMenu.showAbove(w, anchor, GlassMenu.appItems(anchor.context, displayId, app).map { (t, a) ->
-            t to { closeStart(); a() }
-        }, blurred)
+    // ------------------------------------------------------------------ phone island
+
+    private fun toggleIsland() {
+        if (islandPanel != null) closeIsland()
+        else if (SystemClock.uptimeMillis() - closedAt > 200) openIsland()
     }
 
-    // ------------------------------------------------------------------ lifecycle helpers
+    private fun openIsland() {
+        val ctx = winCtx ?: return
+        val w = wm ?: return
+        closeStart()
+        showScrim()
+        val p = IslandPanelView(ctx, displayId, onClose = { closeIsland() })
+        w.addView(p, overlay(ctx.dp(400), WindowManager.LayoutParams.WRAP_CONTENT, focusable = true).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = ctx.dp(12)
+            y = ctx.dp(BAR_DP + 24)
+        })
+        islandPanel = p
+        taskbar?.setIslandOpen(true)
+        p.post { p.animateIn() }
+    }
+
+    private fun closeIsland() {
+        val p = islandPanel ?: return
+        val w = wm ?: return
+        islandPanel = null
+        closedAt = SystemClock.uptimeMillis()
+        taskbar?.setIslandOpen(false)
+        if (menu == null) hideScrim()
+        p.animateOut { runCatching { w.removeView(p) } }
+    }
+
+    // ------------------------------------------------------------------ menus
+
+    private fun appMenu(app: AppEntry, anchor: View) {
+        val w = wm ?: return
+        GlassMenu.showAbove(w, anchor, GlassMenu.appItems(anchor.context, displayId, app).map { item ->
+            MenuItem(item.title, item.danger, item.divider) { closePanels(); item.action() }
+        }, header = app)
+    }
+
+    // ------------------------------------------------------------------ lifecycle
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) {}
@@ -169,6 +234,7 @@ class DeskService : Service() {
     companion object {
         const val EXTRA_DISPLAY = "display_id"
         const val ACTION_TOGGLE_START = "com.ajmalhussain.deskmode.TOGGLE_START"
+        const val BAR_DP = 60
         private const val CHANNEL = "desk"
 
         fun start(ctx: Context, displayId: Int, toggleStart: Boolean = false) {

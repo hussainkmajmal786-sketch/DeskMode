@@ -72,7 +72,7 @@ object WindowLauncher {
         return Rect(left, top, minOf(left + winW, w), minOf(top + winH, h))
     }
 
-    const val TASKBAR_DP = 56
+    const val TASKBAR_DP = 84   // 60dp bar + 12dp gap above and below
 
     /** Hidden API; works on most Android 10+ builds, silently skipped where blocked. */
     fun setWindowingMode(opts: ActivityOptions, mode: Int): Boolean = try {

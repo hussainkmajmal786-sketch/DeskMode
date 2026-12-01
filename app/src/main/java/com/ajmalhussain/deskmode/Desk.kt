@@ -30,6 +30,20 @@ object Desk {
     /** Set by DeskService so the desktop's Win key can open the start menu. */
     var toggleStart: (() -> Unit)? = null
 
+    /** Phone notifications for the phone island (filled by NotifListener when access is on). */
+    var notifications: List<Notif> = emptyList(); private set
+    var notifAccess = false; private set
+    var notifListener: NotifListener? = null
+
+    fun setNotifications(list: List<Notif>, access: Boolean) {
+        main.post { notifications = list; notifAccess = access; changed() }
+    }
+
+    /** The phone's name as the user set it ("Vivo V60"), else its model. */
+    fun deviceName(ctx: Context): String =
+        android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)
+            ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+
     fun init(ctx: Context) {
         if (::app.isInitialized) return
         app = ctx.applicationContext

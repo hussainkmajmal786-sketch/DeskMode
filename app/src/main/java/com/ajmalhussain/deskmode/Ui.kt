@@ -2,12 +2,17 @@ package com.ajmalhussain.deskmode
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
@@ -19,16 +24,29 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Shared look and motion for the whole desktop. Everything is built in code (no XML layouts). */
+/**
+ * "Dusk glass": the DeskMode look. Deep indigo night, frosted panels, one periwinkle accent, Manrope type.
+ * Everything is built in code (no XML layouts).
+ */
 object Ui {
 
-    // ---- palette (dark glass, DeX-like) ----
-    const val ACCENT = 0xFF4CC2FF.toInt()
-    const val TEXT = 0xFFF1F5F9.toInt()
-    const val TEXT_DIM = 0xFF94A3B8.toInt()
-    const val GLASS = 0xCC161B26.toInt()          // used when the phone supports blur
-    const val GLASS_SOLID = 0xF2161B26.toInt()    // used when it doesn't
-    const val STROKE = 0x1FFFFFFF
+    // ---- palette ----
+    const val INK = 0xFFEEF2F8.toInt()          // primary text
+    const val MUTED = 0xFFAEB8CC.toInt()        // secondary text
+    const val FAINT = 0xFF8C97AD.toInt()        // hints
+    const val ACCENT = 0xFF7C9CFF.toInt()       // periwinkle
+    const val ACCENT_SOFT = 0x297C9CFF          // 16% accent fill
+    const val ACCENT_INK = 0xFFC9D5FF.toInt()   // text/icons on soft accent
+    const val ON_ACCENT = 0xFF0D1324.toInt()    // text on solid accent
+    const val AMBER = 0xFFF5B455.toInt()        // badges, charging
+    const val DANGER = 0xFFFF8A8F.toInt()
+    const val BAR = 0xE6161C2C.toInt()          // taskbar glass
+    const val PANEL = 0xF0141A2A.toInt()        // menus and panels
+    const val ISLAND = 0xD9080C18.toInt()       // phone island pill
+    const val STROKE = 0x1AFFFFFF               // hairline on glass
+    const val FILL = 0x14FFFFFF                 // 8% white: inputs, tiles
+    const val HOVER = 0x1AFFFFFF
+    const val PRESS = 0x2EFFFFFF
 
     // ---- motion (Material 3 "emphasized" curves) ----
     val EMPHASIZED = PathInterpolator(0.2f, 0f, 0f, 1f)
@@ -41,11 +59,32 @@ object Ui {
     fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
     fun Context.dpf(v: Int): Float = v * resources.displayMetrics.density
 
-    fun Context.icon(name: String): Drawable? {
+    fun Context.icon(name: String, tint: Int = INK): Drawable? {
         val id = resources.getIdentifier(name, "drawable", packageName)
-        return if (id != 0) getDrawable(id) else null
+        return if (id != 0) getDrawable(id)?.mutate()?.apply { setTint(tint) } else null
     }
 
+    // ---- type: Manrope (variable font, bundled) ----
+    private val fonts = HashMap<Int, Typeface>()
+
+    fun font(ctx: Context, weight: Int = 500): Typeface = fonts.getOrPut(weight) {
+        runCatching {
+            Typeface.Builder(ctx.assets, "fonts/Manrope.ttf").setFontVariationSettings("'wght' $weight").build()
+        }.getOrNull() ?: Typeface.create(Typeface.DEFAULT, weight, false)
+    }
+
+    fun text(ctx: Context, value: String, sizeSp: Float, weight: Int = 500, color: Int = INK): TextView =
+        TextView(ctx).apply {
+            text = value
+            textSize = sizeSp
+            typeface = font(ctx, weight)
+            setTextColor(color)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+
+    // ---- surfaces ----
     fun rounded(color: Int, radiusPx: Float, strokeColor: Int = 0, strokePx: Int = 0) =
         GradientDrawable().apply {
             cornerRadius = radiusPx
@@ -53,25 +92,25 @@ object Ui {
             if (strokePx > 0) setStroke(strokePx, strokeColor)
         }
 
-    fun glass(ctx: Context, radiusDp: Int, blurred: Boolean) =
-        rounded(if (blurred) GLASS else GLASS_SOLID, ctx.dpf(radiusDp), STROKE, ctx.dp(1))
+    fun panel(ctx: Context, radiusDp: Int, color: Int = PANEL, stroke: Int = STROKE) =
+        rounded(color, ctx.dpf(radiusDp), stroke, ctx.dp(1))
 
-    /** Soft highlight on hover, stronger on press: the "glass button" look. */
-    fun hoverBackground(ctx: Context, radiusDp: Int = 10): Drawable {
+    /** Transparent at rest, soft white on hover, brighter on press. */
+    fun hoverBackground(ctx: Context, radiusDp: Int = 14, rest: Int = Color.TRANSPARENT): Drawable {
         val r = ctx.dpf(radiusDp)
         return StateListDrawable().apply {
-            setEnterFadeDuration(120)
-            setExitFadeDuration(180)
-            addState(intArrayOf(android.R.attr.state_pressed), rounded(0x38FFFFFF, r))
-            addState(intArrayOf(android.R.attr.state_hovered), rounded(0x24FFFFFF, r))
-            addState(intArrayOf(android.R.attr.state_focused), rounded(0x1AFFFFFF, r))
-            addState(intArrayOf(), rounded(Color.TRANSPARENT, r))
+            setEnterFadeDuration(110)
+            setExitFadeDuration(170)
+            addState(intArrayOf(android.R.attr.state_pressed), rounded(PRESS, r))
+            addState(intArrayOf(android.R.attr.state_hovered), rounded(HOVER, r))
+            addState(intArrayOf(android.R.attr.state_focused), rounded(HOVER, r))
+            addState(intArrayOf(), rounded(rest, r))
         }
     }
 
-    /** Grow a little on mouse hover and sink a little when pressed. */
+    /** Sinks slightly when pressed, grows a touch on hover. Motion answers the user's action only. */
     @SuppressLint("ClickableViewAccessibility")
-    fun View.springy(hoverScale: Float = 1.08f) {
+    fun View.springy(hoverScale: Float = 1.06f) {
         setOnHoverListener { v, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_HOVER_ENTER -> v.animate().scaleX(hoverScale).scaleY(hoverScale)
@@ -83,7 +122,7 @@ object Ui {
         }
         setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.92f).scaleY(0.92f).setDuration(90).start()
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.93f).scaleY(0.93f).setDuration(90).start()
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f)
                     .setDuration(FAST).setInterpolator(EMPHASIZED_DECEL).start()
             }
@@ -91,70 +130,85 @@ object Ui {
         }
     }
 
-    fun label(ctx: Context, text: String, sizeSp: Float = 13f, color: Int = TEXT): TextView =
-        TextView(ctx).apply {
-            this.text = text
-            textSize = sizeSp
-            setTextColor(color)
-            maxLines = 2
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER_HORIZONTAL
-            includeFontPadding = false
-        }
-
-    /** Icon above a label: desktop and start-menu tiles. */
-    fun iconTile(ctx: Context, icon: Drawable, text: String, iconDp: Int, shadow: Boolean): LinearLayout =
+    /** App icon above its name: desktop and start-menu tiles. */
+    fun iconTile(ctx: Context, icon: Drawable, name: String, iconDp: Int, onWallpaper: Boolean): LinearLayout =
         LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            val pad = ctx.dp(8)
-            setPadding(pad, pad, pad, pad)
-            background = hoverBackground(ctx, 12)
+            setPadding(ctx.dp(4), ctx.dp(12), ctx.dp(4), ctx.dp(12))
+            background = hoverBackground(ctx, 14)
             isFocusable = true
             isClickable = true
-            addView(ImageView(ctx).apply { setImageDrawable(icon) },
-                LinearLayout.LayoutParams(ctx.dp(iconDp), ctx.dp(iconDp)))
-            addView(label(ctx, text, 12f).apply {
-                if (shadow) setShadowLayer(6f, 0f, 1f, 0xE6000000.toInt())
-                setPadding(0, ctx.dp(6), 0, 0)
+            addView(ImageView(ctx).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(ctx.dp(iconDp), ctx.dp(iconDp)))
+            addView(text(ctx, name, 12.5f, 500, if (onWallpaper) INK else 0xFFD5DCE8.toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                if (onWallpaper) setShadowLayer(8f, 0f, 1f, 0xB3000000.toInt())
+                setPadding(0, ctx.dp(8), 0, 0)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
-    /** Desktop wallpapers: three-stop diagonal gradients. */
+    fun tintList(color: Int) = ColorStateList.valueOf(color)
+
+    // ---- wallpaper: a night gradient lit by two soft glows ----
+    class Wallpaper(val name: String, val top: Int, val mid: Int, val bottom: Int, val glowA: Int, val glowB: Int)
+
     val WALLPAPERS = listOf(
-        intArrayOf(0xFF0B1026.toInt(), 0xFF1B2A6B.toInt(), 0xFF5B3FD6.toInt()),   // Midnight
-        intArrayOf(0xFF02161A.toInt(), 0xFF0B4F5C.toInt(), 0xFF1FB5C9.toInt()),   // Lagoon
-        intArrayOf(0xFF190E0A.toInt(), 0xFF6B2412.toInt(), 0xFFE58A2B.toInt()),   // Ember
-        intArrayOf(0xFF0E0F13.toInt(), 0xFF262A33.toInt(), 0xFF4A5160.toInt()),   // Graphite
-        intArrayOf(0xFF1A0B2E.toInt(), 0xFF8A1E63.toInt(), 0xFFFF7A8A.toInt()),   // Bloom
+        Wallpaper("Dusk", 0xFF0E1420.toInt(), 0xFF151B3A.toInt(), 0xFF0C1A24.toInt(), 0xFF3B3FA8.toInt(), 0xFF0F5E6E.toInt()),
+        Wallpaper("Tide", 0xFF071A1F.toInt(), 0xFF0B2B34.toInt(), 0xFF06141A.toInt(), 0xFF138A8F.toInt(), 0xFF2D3FA0.toInt()),
+        Wallpaper("Ember", 0xFF160D10.toInt(), 0xFF2A1420.toInt(), 0xFF120A0C.toInt(), 0xFFB4512E.toInt(), 0xFF5B2A7A.toInt()),
+        Wallpaper("Graphite", 0xFF101216.toInt(), 0xFF1B1E25.toInt(), 0xFF0E1013.toInt(), 0xFF3A4152.toInt(), 0xFF26404A.toInt()),
     )
 
-    fun wallpaper(index: Int): Drawable =
-        GradientDrawable(GradientDrawable.Orientation.TL_BR, WALLPAPERS[Math.floorMod(index, WALLPAPERS.size)])
+    fun wallpaper(index: Int): Drawable = WallpaperDrawable(WALLPAPERS[Math.floorMod(index, WALLPAPERS.size)])
 
-    /** Battery glyph drawn in code: outline, cap, and a fill that turns red when low. */
-    class BatteryDrawable(private val density: Float) : Drawable() {
-        var percent = 100; set(v) { field = v; invalidateSelf() }
+    private class WallpaperDrawable(private val w: Wallpaper) : Drawable() {
+        private val base = Paint()
+        private val glowA = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val glowB = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            val wd = b.width().toFloat(); val ht = b.height().toFloat()
+            base.shader = LinearGradient(0f, 0f, wd * 0.35f, ht, intArrayOf(w.top, w.mid, w.bottom), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            glowA.shader = RadialGradient(wd * 0.78f, ht * 0.18f, maxOf(wd, ht) * 0.55f, w.glowA, w.glowA and 0x00FFFFFF, Shader.TileMode.CLAMP)
+            glowB.shader = RadialGradient(wd * 0.12f, ht * 0.92f, maxOf(wd, ht) * 0.42f, w.glowB, w.glowB and 0x00FFFFFF, Shader.TileMode.CLAMP)
+        }
+
+        override fun draw(c: Canvas) {
+            c.drawRect(bounds, base)
+            c.drawRect(bounds, glowA)
+            c.drawRect(bounds, glowB)
+        }
+
+        override fun setAlpha(alpha: Int) { base.alpha = alpha; glowA.alpha = alpha; glowB.alpha = alpha }
+        override fun setColorFilter(cf: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.OPAQUE
+    }
+
+    /** Battery as a ring around a dark disc: the phone island's mark. */
+    class BatteryRing(private val density: Float, private val label: Boolean = false, private val ctx: Context? = null) : Drawable() {
+        var percent = 0; set(v) { field = v; invalidateSelf() }
         var charging = false; set(v) { field = v; invalidateSelf() }
-        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.4f * density; color = TEXT }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x1FFFFFFF }
+        private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        private val disc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ON_ACCENT }
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; textAlign = Paint.Align.CENTER }
         private val r = RectF()
 
         override fun draw(c: Canvas) {
             val b = bounds
-            val cap = 2f * density
-            r.set(b.left + stroke.strokeWidth, b.top + 3 * density, b.right - cap - stroke.strokeWidth, b.bottom - 3 * density)
-            c.drawRoundRect(r, 2.5f * density, 2.5f * density, stroke)
-            fill.color = TEXT
-            c.drawRect(r.right + 0.5f * density, r.centerY() - 2.5f * density, r.right + cap, r.centerY() + 2.5f * density, fill)
-            fill.color = when {
-                charging -> 0xFF4ADE80.toInt()
-                percent <= 15 -> 0xFFF87171.toInt()
-                else -> TEXT
+            val stroke = b.width() * 0.11f
+            track.strokeWidth = stroke; arc.strokeWidth = stroke
+            arc.color = when { charging -> AMBER; percent <= 15 -> DANGER; else -> ACCENT }
+            r.set(b.left + stroke / 2, b.top + stroke / 2, b.right - stroke / 2, b.bottom - stroke / 2)
+            c.drawCircle(r.centerX(), r.centerY(), r.width() / 2 - stroke / 2, disc)
+            c.drawOval(r, track)
+            c.drawArc(r, -90f, 360f * percent.coerceIn(0, 100) / 100f, false, arc)
+            if (label && ctx != null) {
+                txt.typeface = font(ctx, 700)
+                txt.textSize = b.width() * 0.26f
+                c.drawText("$percent%", r.centerX(), r.centerY() - (txt.descent() + txt.ascent()) / 2, txt)
             }
-            val inset = 2f * density
-            val w = (r.width() - 2 * inset) * percent.coerceIn(0, 100) / 100f
-            c.drawRoundRect(r.left + inset, r.top + inset, r.left + inset + w, r.bottom - inset, 1.2f * density, 1.2f * density, fill)
         }
 
         override fun setAlpha(alpha: Int) {}

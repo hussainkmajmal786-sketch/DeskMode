@@ -21,7 +21,6 @@ import android.view.animation.ScaleAnimation
 import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.LinearLayout
-import android.widget.TextView
 import com.ajmalhussain.deskmode.Ui.dp
 import com.ajmalhussain.deskmode.Ui.dpf
 
@@ -84,17 +83,15 @@ class DesktopActivity : Activity() {
         }
         applyWallpaper(Desk.repo.wallpaperIndex, animate = false)
 
-        adapter = AppGridAdapter(this, iconDp = 48, shadow = true,
+        adapter = AppGridAdapter(this, iconDp = 52, onWallpaper = true,
             onOpen = { app, v -> Desk.open(this, deskDisplay, app, source = v) },
-            onMenu = { app, _ -> GlassMenu.showInActivity(root, lastX.toInt(), lastY.toInt(), GlassMenu.appItems(this, deskDisplay, app)) })
+            onMenu = { app, _ -> GlassMenu.showInActivity(root, lastX.toInt(), lastY.toInt(), GlassMenu.appItems(this, deskDisplay, app), header = app) })
 
         grid = GridView(this).apply {
             adapter = this@DesktopActivity.adapter
-            numColumns = GridView.AUTO_FIT
-            columnWidth = dp(100)
+            numColumns = 1
             verticalSpacing = dp(6)
-            stretchMode = GridView.NO_STRETCH
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setPadding(dp(24), dp(24), dp(24), dp(24))
             clipToPadding = false
             selector = Ui.rounded(Color.TRANSPARENT, 0f)
             isVerticalScrollBarEnabled = false
@@ -107,9 +104,9 @@ class DesktopActivity : Activity() {
                 interpolator = Ui.EMPHASIZED_DECEL
             }, 0.1f, 0.15f)
         }
-        root.addView(grid, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-        ).apply { bottomMargin = dp(WindowLauncher.TASKBAR_DP) })
+        // desktop icons stand in one column down the left edge
+        root.addView(grid, FrameLayout.LayoutParams(dp(140), ViewGroup.LayoutParams.MATCH_PARENT)
+            .apply { bottomMargin = dp(WindowLauncher.TASKBAR_DP) })
     }
 
     private fun onDeskChanged() {
@@ -132,10 +129,11 @@ class DesktopActivity : Activity() {
     }
 
     private fun showDesktopMenu() {
+        val next = Ui.WALLPAPERS[Math.floorMod(Desk.repo.wallpaperIndex + 1, Ui.WALLPAPERS.size)].name
         GlassMenu.showInActivity(root, lastX.toInt(), lastY.toInt(), listOf(
-            "Next wallpaper" to { Desk.repo.wallpaperIndex = Desk.repo.wallpaperIndex + 1; Desk.changed() },
-            "Display settings" to { WindowLauncher.launch(this, deskDisplay, Intent(Settings.ACTION_DISPLAY_SETTINGS), Desk.repo.freeformWindows) },
-            "Refresh apps" to { Desk.reload() },
+            MenuItem("Change wallpaper to $next") { Desk.repo.wallpaperIndex = Desk.repo.wallpaperIndex + 1; Desk.changed() },
+            MenuItem("Refresh apps") { Desk.reload() },
+            MenuItem("Display settings", divider = true) { WindowLauncher.launch(this, deskDisplay, Intent(Settings.ACTION_DISPLAY_SETTINGS), Desk.repo.freeformWindows) },
         ))
     }
 
@@ -151,16 +149,13 @@ class DesktopActivity : Activity() {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = Ui.glass(this@DesktopActivity, 18, blurred = false)
+            background = Ui.panel(this@DesktopActivity, 20)
             elevation = dpf(20)
             setPadding(dp(28), dp(24), dp(28), dp(22))
-            addView(Ui.label(this@DesktopActivity, message, 15f).apply { maxLines = 4 })
-            if (onLaptop) addView(TextView(this@DesktopActivity).apply {
-                text = "Allow"
-                textSize = 14f
-                setTextColor(Color.BLACK)
+            addView(Ui.text(this@DesktopActivity, message, 15f, 500).apply { maxLines = 4; gravity = Gravity.CENTER; setLineSpacing(0f, 1.25f) })
+            if (onLaptop) addView(Ui.text(this@DesktopActivity, "Allow", 14f, 700, Ui.ON_ACCENT).apply {
                 gravity = Gravity.CENTER
-                background = Ui.rounded(Ui.ACCENT, dpf(10))
+                background = Ui.rounded(Ui.ACCENT, dpf(12))
                 setPadding(dp(28), dp(10), dp(28), dp(10))
                 setOnClickListener {
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
