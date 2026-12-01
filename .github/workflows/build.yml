@@ -1,0 +1,37 @@
+name: Build DeskMode
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Build APK
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Package phone app + laptop client
+        run: |
+          mkdir -p dist/DeskMode
+          cp app/build/outputs/apk/release/app-release.apk dist/DeskMode/DeskMode.apk
+          cp laptop/* dist/DeskMode/
+          cp README.md dist/DeskMode/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeskMode
+          path: dist/DeskMode
