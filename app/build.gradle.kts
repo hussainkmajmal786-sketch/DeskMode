@@ -11,8 +11,8 @@ android {
         applicationId = "com.ajmalhussain.deskmode"
         minSdk = 29          // Android 10: launch-display + freeform window APIs
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {

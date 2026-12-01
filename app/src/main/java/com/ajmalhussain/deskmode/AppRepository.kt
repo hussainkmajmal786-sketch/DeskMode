@@ -15,7 +15,7 @@ data class AppEntry(val label: String, val component: ComponentName, val icon: D
 class AppRepository(private val ctx: Context) {
 
     private val prefs = ctx.getSharedPreferences("deskmode", Context.MODE_PRIVATE)
-    private val launcherApps = ctx.getSystemService(LauncherApps::class.java)
+    private val launcherApps = ctx.getSystemService(LauncherApps::class.java)!!
 
     /** Slow (loads icons): call off the main thread. */
     fun loadApps(): List<AppEntry> =

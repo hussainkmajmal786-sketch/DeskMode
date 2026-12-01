@@ -35,6 +35,15 @@ Plug in the phone. On first run the script turns on Android's resizable-window
 setting and installs the app, then the desktop opens full screen. Unplug and
 plug back in: it reconnects by itself.
 
+### What you get (v0.2)
+
+- Glass taskbar that stays on top of every window: Apps button, pinned apps,
+  running apps with indicator dots, Wi-Fi and volume panels, battery, clock
+- Start menu with search, staggered icon animation and quick toggles
+- Apps open as laptop-sized windows that zoom out of the icon you clicked
+- Hover, press and pop-in animations everywhere; wallpapers crossfade
+- Right-click menus in the same glass style
+
 | Key / action | What it does |
 | --- | --- |
 | Windows key | Open / close Start menu |
@@ -55,6 +64,8 @@ Options: `--windowed`, `--screen-off` (save phone battery), `--size 1920x1080`,
 - **Laggy:** use a USB 3 cable/port, or try `--codec h265`, or `--fps 30`.
 - **Black screen:** try `--windowed` and `--codec h264`. A few phones block
   virtual displays.
+- **Clicking the empty desktop hides open windows:** click the app on the taskbar
+  to bring it back (Android treats the desktop as a full-screen app).
 - **Undo the phone setting:** `deskmode.py --undo-setup`
 
 ## Build from source
@@ -66,10 +77,15 @@ The app has no libraries: plain Android framework, Kotlin, UI built in code.
 
 ```
 app/src/main/java/com/ajmalhussain/deskmode/
-  DesktopActivity.kt   desktop, taskbar, Start menu, keyboard shortcuts
-  WindowLauncher.kt    opens apps as freeform windows on the laptop display
+  DesktopActivity.kt   wallpaper + desktop icons (full screen on the laptop)
+  DeskService.kt       taskbar + start menu as always-on-top overlay windows
+  TaskbarView.kt       the taskbar
+  StartMenuView.kt     the apps panel + shared app grid
+  GlassMenu.kt         right-click menus
+  WindowLauncher.kt    opens apps as laptop-sized windows with zoom animation
+  Desk.kt              shared state: apps, pins, running apps
   AppRepository.kt     installed apps, pins, settings
-  Ui.kt                drawing helpers, wallpapers
+  Ui.kt                colours, motion curves, glass, hover effects
 laptop/
   deskmode.py          connects, sets up the phone, runs scrcpy, reconnects
 ```

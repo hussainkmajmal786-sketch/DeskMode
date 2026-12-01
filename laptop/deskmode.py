@@ -19,11 +19,13 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 PACKAGE = "com.ajmalhussain.deskmode"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_SCRCPY = (3, 1)
+APP_VERSION = 2   # versionCode of the phone app this script expects; older installs are upgraded
 APK_URL = "https://github.com/hussainkmajmal786-sketch/DeskMode/releases/latest/download/DeskMode.apk"
 
 # Developer settings that unlock desktop-style windows on stock Android.
@@ -131,17 +133,35 @@ def disable_freeform(adb):
     say("Resizable-window settings turned back off.")
 
 
+def installed_version(adb):
+    m = re.search(r"versionCode=(\d+)", adb.shell("dumpsys", "package", PACKAGE))
+    return int(m.group(1)) if m else 0
+
+
 def ensure_app(adb, apk_path, force):
-    installed = PACKAGE in adb.shell("pm", "list", "packages", PACKAGE)
-    if installed and not force:
+    version = installed_version(adb)
+    if version >= APP_VERSION and not force:
+        grant_permissions(adb)
         return
+    if version:
+        say("Updating the DeskMode app on your phone...")
+        force = True
     apk = apk_path or next((os.path.join(HERE, f) for f in ("DeskMode.apk", "app-release.apk", "app-debug.apk")
                             if os.path.isfile(os.path.join(HERE, f))), None)
-    if not apk or force and not apk_path:
+    if not apk or (force and not apk_path):
         apk = download_apk()
     say(f"Installing {os.path.basename(apk)} on the phone...")
     adb.run("install", "-r", "-g", apk, check=True)
+    if installed_version(adb) < APP_VERSION and not apk_path:
+        # a stale local APK: fetch the latest one and try again
+        adb.run("install", "-r", "-g", download_apk(), check=True)
     say("Installed.")
+    grant_permissions(adb)
+
+
+def grant_permissions(adb):
+    """Let the taskbar float above app windows (the 'display over other apps' permission)."""
+    adb.shell("appops", "set", PACKAGE, "SYSTEM_ALERT_WINDOW", "allow")
 
 
 def download_apk():
@@ -199,11 +219,10 @@ def build_scrcpy_cmd(scrcpy, serial, width, height, dpi, args):
         scrcpy,
         f"--serial={serial}",
         f"--new-display={width}x{height}/{dpi}",
-        f"--start-app={PACKAGE}",
         "--no-vd-destroy-content",       # closing the window moves apps back to the phone
         "--keyboard=uhid",               # real keyboard: all keys, shortcuts, any language
         "--shortcut-mod=rctrl",          # frees the Windows key for the Start menu
-        f"--video-bit-rate={args.bitrate}",
+        f"--video-bit-rate={args.bitrate or ('8M' if ':' in serial else '16M')}",   # lighter over Wi-Fi
         f"--max-fps={args.fps}",
         "--stay-awake",
         "--window-title=DeskMode",
@@ -219,6 +238,29 @@ def build_scrcpy_cmd(scrcpy, serial, width, height, dpi, args):
     return cmd
 
 
+DISPLAY_RE = re.compile(r"New display: .*\(id=(\d+)\)")
+
+
+def open_desktop(adb, display_id):
+    """Start the desktop full screen on the laptop display (not as a small window)."""
+    adb.shell("am", "start", "--display", str(display_id), "--windowingMode", "1",
+              "-n", f"{PACKAGE}/.DesktopActivity")
+
+
+def run_session(adb, cmd):
+    """Run scrcpy, echo its output, and open the desktop as soon as the virtual display exists."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors="replace", bufsize=1)
+    opened = False
+    for line in proc.stdout:
+        print(line, end="", flush=True)
+        m = DISPLAY_RE.search(line)
+        if m and not opened:
+            opened = True
+            threading.Thread(target=open_desktop, args=(adb, m.group(1)), daemon=True).start()
+    return proc.wait()
+
+
 def main():
     p = argparse.ArgumentParser(description="Use your Android phone as a desktop computer on this laptop.")
     p.add_argument("--size", help="desktop size, e.g. 1920x1080 (default: this laptop's screen)")
@@ -226,7 +268,7 @@ def main():
     p.add_argument("--windowed", action="store_true", help="open in a window instead of full screen")
     p.add_argument("--screen-off", action="store_true", help="turn the phone's own screen off to save battery")
     p.add_argument("--no-audio", action="store_true", help="keep sound on the phone")
-    p.add_argument("--bitrate", default="16M", help="video bit rate (default 16M)")
+    p.add_argument("--bitrate", help="video bit rate (default 16M over USB, 8M over Wi-Fi)")
     p.add_argument("--fps", type=int, default=60, help="max frame rate (default 60)")
     p.add_argument("--codec", choices=["h264", "h265", "av1"], help="video codec (default h264)")
     p.add_argument("--serial", help="phone serial, if several are connected")
@@ -276,7 +318,7 @@ def main():
         args.reinstall = False
 
         say(f"Starting desktop at {width}x{height} ({dpi} dpi). Right Ctrl+F leaves full screen.")
-        code = subprocess.call(build_scrcpy_cmd(scrcpy, adb.serial, width, height, dpi, args))
+        code = run_session(adb, build_scrcpy_cmd(scrcpy, adb.serial, width, height, dpi, args))
 
         if code == 1:   # scrcpy error (not an unplug): don't retry in a loop
             die("scrcpy stopped with an error (see above). Try --windowed, --codec h265 or a lower --bitrate.")

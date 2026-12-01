@@ -1,72 +1,85 @@
 package com.ajmalhussain.deskmode
 
-import android.app.Activity
 import android.app.ActivityOptions
+import android.content.Context
 import android.content.Intent
+import android.graphics.Point
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.view.View
 import android.widget.Toast
 
 /**
- * Opens apps on the same display the desktop is on (the laptop screen),
- * as resizable freeform windows when the phone supports them.
+ * Opens apps on the laptop's virtual display as resizable windows,
+ * with a zoom-from-icon animation, cascading like a desktop OS.
  */
-class WindowLauncher(private val activity: Activity, private val taskbarHeightPx: () -> Int) {
+object WindowLauncher {
+
+    const val WINDOWING_MODE_FULLSCREEN = 1
+    const val WINDOWING_MODE_FREEFORM = 5
 
     private var cascade = 0
 
-    fun launch(intent: Intent, freeform: Boolean) {
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        val opts = ActivityOptions.makeBasic()
-        opts.setLaunchDisplayId(currentDisplayId(activity))
+    fun launchApp(ctx: Context, displayId: Int, entry: AppEntry, freeform: Boolean, source: View?) {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(entry.component)
+        launch(ctx, displayId, intent, freeform, source)
+    }
 
+    fun launch(ctx: Context, displayId: Int, intent: Intent, freeform: Boolean, source: View? = null) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+
+        // Zoom out of the icon that was clicked (falls back to plain options)
+        val opts = if (source != null && source.isAttachedToWindow)
+            ActivityOptions.makeScaleUpAnimation(source, 0, 0, source.width, source.height)
+        else ActivityOptions.makeBasic()
+
+        opts.setLaunchDisplayId(displayId)
         if (freeform) {
-            opts.setLaunchBounds(nextWindowBounds())
+            opts.setLaunchBounds(nextWindowBounds(ctx, displayId))
             setWindowingMode(opts, WINDOWING_MODE_FREEFORM)
         } else {
             setWindowingMode(opts, WINDOWING_MODE_FULLSCREEN)
         }
 
         try {
-            activity.startActivity(intent, opts.toBundle())
+            ctx.startActivity(intent, opts.toBundle())
         } catch (e: Exception) {
-            // Some apps refuse other displays or windows: retry with plain options.
-            try {
-                activity.startActivity(intent, ActivityOptions.makeBasic()
-                    .setLaunchDisplayId(currentDisplayId(activity)).toBundle())
+            try {   // some apps refuse windows or other displays: retry plainly
+                ctx.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
             } catch (e2: Exception) {
-                Toast.makeText(activity, "Couldn't open: ${e2.message}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Couldn't open: ${e2.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    /** New windows cascade down-right like on Windows, wrapping after 8. */
-    private fun nextWindowBounds(): Rect {
-        val root = activity.window.decorView
-        val w = root.width.takeIf { it > 0 } ?: 1920
-        val h = (root.height.takeIf { it > 0 } ?: 1080) - taskbarHeightPx()
+    /** Laptop-sized windows: ~62% x 80% of the screen, cascading down-right, above the taskbar. */
+    private fun nextWindowBounds(ctx: Context, displayId: Int): Rect {
+        val size = Point(1920, 1080)
+        ctx.getSystemService(DisplayManager::class.java)?.getDisplay(displayId)?.let {
+            @Suppress("DEPRECATION") it.getRealSize(size)
+        }
+        val taskbar = (TASKBAR_DP * ctx.resources.displayMetrics.density).toInt()
+        val w = size.x
+        val h = size.y - taskbar
         val winW = (w * 0.62f).toInt()
-        val winH = (h * 0.78f).toInt()
-        val step = (w * 0.022f).toInt()
-        val left = (w * 0.10f).toInt() + cascade * step
-        val top = (h * 0.06f).toInt() + cascade * step
-        cascade = (cascade + 1) % 8
+        val winH = (h * 0.80f).toInt()
+        val step = (minOf(w, h) * 0.035f).toInt()
+        val left = (w * 0.12f).toInt() + cascade * step
+        val top = (h * 0.05f).toInt() + cascade * step
+        cascade = (cascade + 1) % 7
         return Rect(left, top, minOf(left + winW, w), minOf(top + winH, h))
     }
 
-    companion object {
-        const val WINDOWING_MODE_FULLSCREEN = 1
-        const val WINDOWING_MODE_FREEFORM = 5
+    const val TASKBAR_DP = 56
 
-        @Suppress("DEPRECATION")
-        fun currentDisplayId(activity: Activity): Int = activity.windowManager.defaultDisplay.displayId
-
-        /** Hidden API; works on most Android 10+ builds, silently skipped where blocked. */
-        fun setWindowingMode(opts: ActivityOptions, mode: Int): Boolean = try {
-            ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
-                .invoke(opts, mode)
-            true
-        } catch (t: Throwable) {
-            false
-        }
+    /** Hidden API; works on most Android 10+ builds, silently skipped where blocked. */
+    fun setWindowingMode(opts: ActivityOptions, mode: Int): Boolean = try {
+        ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            .invoke(opts, mode)
+        true
+    } catch (t: Throwable) {
+        false
     }
 }
