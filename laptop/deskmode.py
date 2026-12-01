@@ -76,7 +76,7 @@ class Adb:
         r = subprocess.run(cmd, capture_output=True, text=True)
         if check and r.returncode != 0:
             die(f"adb {' '.join(args)} failed:\n{r.stdout}{r.stderr}")
-        return r.stdout.strip()
+        return (r.stdout + r.stderr).strip()
 
     def shell(self, *args):
         return self.run("shell", *args)
@@ -151,7 +151,14 @@ def ensure_app(adb, apk_path, force):
     if not apk or (force and not apk_path):
         apk = download_apk()
     say(f"Installing {os.path.basename(apk)} on the phone...")
-    adb.run("install", "-r", "-g", apk, check=True)
+    out = adb.run("install", "-r", "-g", apk)
+    if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out or "signatures do not match" in out:
+        # an older build signed with a different key: replace it (pins and wallpaper reset)
+        say("Replacing an older DeskMode build that was signed differently...")
+        adb.run("uninstall", PACKAGE)
+        adb.run("install", "-r", "-g", apk, check=True)
+    elif "Success" not in out:
+        die(f"Couldn't install the app:\n{out}")
     if installed_version(adb) < APP_VERSION and not apk_path:
         # a stale local APK: fetch the latest one and try again
         adb.run("install", "-r", "-g", download_apk(), check=True)

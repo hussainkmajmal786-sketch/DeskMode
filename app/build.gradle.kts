@@ -15,11 +15,25 @@ android {
         versionName = "0.3.0"
     }
 
+    // One fixed key for every build, so new versions install over old ones.
+    // It is public (it lives in this repo); swap in a private key before publishing to a store.
+    signingConfigs {
+        create("deskmode") {
+            storeFile = file("deskmode-public.keystore")
+            storePassword = "deskmode"
+            keyAlias = "deskmode"
+            keyPassword = "deskmode"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("deskmode")
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("deskmode")
         }
     }
 
