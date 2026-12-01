@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,3 +38,14 @@ jobs:
         with:
           name: DeskMode
           path: dist/DeskMode
+
+      # Publish the APK as a release so the laptop script can download it directly
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: DeskMode 0.1.${{ github.run_number }}
+          body: Plug in your phone and run the laptop script. It downloads this APK automatically.
+          files: dist/DeskMode/DeskMode.apk
+          make_latest: true

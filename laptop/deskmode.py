@@ -24,6 +24,7 @@ import time
 PACKAGE = "com.ajmalhussain.deskmode"
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_SCRCPY = (3, 1)
+APK_URL = "https://github.com/hussainkmajmal786-sketch/DeskMode/releases/latest/download/DeskMode.apk"
 
 # Developer settings that unlock desktop-style windows on stock Android.
 FREEFORM_SETTINGS = {
@@ -136,12 +137,24 @@ def ensure_app(adb, apk_path, force):
         return
     apk = apk_path or next((os.path.join(HERE, f) for f in ("DeskMode.apk", "app-release.apk", "app-debug.apk")
                             if os.path.isfile(os.path.join(HERE, f))), None)
-    if not apk:
-        die("DeskMode app isn't on the phone and no APK was found.\n"
-            "  Put DeskMode.apk next to this script, or run with --apk path/to/DeskMode.apk")
+    if not apk or force and not apk_path:
+        apk = download_apk()
     say(f"Installing {os.path.basename(apk)} on the phone...")
     adb.run("install", "-r", "-g", apk, check=True)
     say("Installed.")
+
+
+def download_apk():
+    """Fetch the latest DeskMode.apk from GitHub Releases into this folder."""
+    import urllib.request
+    dest = os.path.join(HERE, "DeskMode.apk")
+    say("Downloading the latest DeskMode app from GitHub...")
+    try:
+        urllib.request.urlretrieve(APK_URL, dest)
+    except Exception as e:
+        die(f"Couldn't download the app ({e}).\n"
+            f"  Download it yourself from {APK_URL}\n  and put it next to this script.")
+    return dest
 
 
 # ---------------------------------------------------------------- screen size
